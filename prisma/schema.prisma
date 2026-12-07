@@ -1,0 +1,452 @@
+// ============================================================
+//  MAISON NOIR — Esquema de base de datos (Prisma + MySQL 8)
+//  Alcance v1: catálogo, inventario por lote/ml, pedidos,
+//  pago manual (Yape + WhatsApp), panel Admin/Vendedor.
+//  Promociones/descuentos: fuera de alcance (implementación futura).
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------
+//  ENUMS
+// ------------------------------------------------------------
+
+enum Rol {
+  ADMIN
+  VENDEDOR
+}
+
+enum Genero {
+  HOMBRE
+  MUJER
+  UNISEX
+}
+
+enum CategoriaProducto {
+  NICHO
+  DISENADOR
+  ARABE
+}
+
+enum Momento {
+  DIA
+  NOCHE
+  EVENTOS
+}
+
+enum TipoNota {
+  SALIDA
+  CORAZON
+  FONDO
+}
+
+enum TipoPresentacion {
+  FRASCO // frasco sellado
+  DECANT // muestra trasvasada
+}
+
+enum TipoMovimiento {
+  INGRESO // llega mercadería nueva
+  RESERVA // pedido creado, stock apartado
+  LIBERACION // pedido expirado/cancelado, stock devuelto
+  VENTA // pedido confirmado, stock descontado
+  APERTURA_FRASCO // se abre un frasco sellado para decants
+  AJUSTE // corrección manual (con motivo)
+  MERMA // pérdida/derrame/daño
+}
+
+enum EstadoPedido {
+  PENDIENTE // creado, esperando pago
+  PAGO_ENVIADO // el cliente avisó por WhatsApp
+  CONFIRMADO // pago verificado por el staff
+  PREPARANDO
+  ENTREGADO
+  EXPIRADO // no pagó a tiempo, stock liberado
+  CANCELADO
+}
+
+enum TipoEntrega {
+  RECOJO_CAJAMARCA
+  ENTREGA_LOCAL_CAJAMARCA
+  ENVIO_NACIONAL
+}
+
+enum MetodoPago {
+  YAPE
+  PLIN
+  TRANSFERENCIA
+  PASARELA // futuro (Culqi / Izipay / Niubiz)
+}
+
+enum EstadoPago {
+  PENDIENTE
+  VERIFICADO
+  RECHAZADO
+}
+
+// ------------------------------------------------------------
+//  STAFF (panel de administración)
+// ------------------------------------------------------------
+
+model Usuario {
+  id           Int       @id @default(autoincrement())
+  nombre       String    @db.VarChar(120)
+  email        String    @unique @db.VarChar(160)
+  passwordHash String    @db.VarChar(255) // argon2 / bcrypt, nunca texto plano
+  rol          Rol       @default(VENDEDOR)
+  activo       Boolean   @default(true)
+  ultimoLogin  DateTime?
+  creadoEn     DateTime  @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  pagosVerificados  Pago[]
+  eventosPedido     PedidoEvento[]
+  movimientos       MovimientoInventario[]
+  pedidosConfirmados Pedido[]
+  auditoria         Auditoria[]
+
+  @@map("usuarios")
+}
+
+// ------------------------------------------------------------
+//  CATÁLOGO
+// ------------------------------------------------------------
+
+model Marca {
+  id        Int        @id @default(autoincrement())
+  nombre    String     @unique @db.VarChar(120)
+  slug      String     @unique @db.VarChar(140)
+  productos Producto[]
+
+  @@map("marcas")
+}
+
+model FamiliaOlfativa {
+  id        Int        @id @default(autoincrement())
+  nombre    String     @unique @db.VarChar(80) // Amaderada, Ámbar/Vainilla, Cítrica, Especiada/Cuero
+  slug      String     @unique @db.VarChar(100)
+  productos Producto[]
+
+  @@map("familias_olfativas")
+}
+
+model Producto {
+  id          Int               @id @default(autoincrement())
+  slug        String            @unique @db.VarChar(160)
+  nombre      String            @db.VarChar(160) // "Oud Satin Mood EDP"
+  marcaId     Int
+  familiaId   Int
+  genero      Genero
+  categoria   CategoriaProducto
+  descripcion String?           @db.Text
+  etiqueta    String?           @db.VarChar(40) // "Best Seller", "Nuevo", "Exclusivo"
+  acordes     String?           @db.VarChar(200) // "Rosa de Damasco · Oud de Laos · Vainilla Ámbar"
+
+  // Perfil de rendimiento (barras del detalle de producto)
+  proyeccion      Int?     @db.TinyInt // 1 a 5 (estela / proyección)
+  duracionMinHoras Int?    @db.TinyInt
+  duracionMaxHoras Int?    @db.TinyInt
+  temporada       String?  @db.VarChar(120) // "Otoño · Invierno · Noche"
+
+  destacado     Boolean  @default(false) // aparece en "Los más vendidos"
+  rankingVentas Int?     // #1, #2, #3 del carrusel
+  activo        Boolean  @default(true)
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  marca     Marca             @relation(fields: [marcaId], references: [id])
+  familia   FamiliaOlfativa   @relation(fields: [familiaId], references: [id])
+  momentos  ProductoMomento[]
+  notas     ProductoNota[]
+  imagenes  ProductoImagen[]
+  presentaciones Presentacion[]
+  lotes     Lote[]
+
+  @@index([marcaId])
+  @@index([familiaId])
+  @@index([genero])
+  @@index([categoria])
+  @@index([activo, destacado])
+  @@map("productos")
+}
+
+model ProductoMomento {
+  productoId Int
+  momento    Momento
+
+  producto Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+
+  @@id([productoId, momento])
+  @@map("producto_momentos")
+}
+
+// Pirámide olfativa: salida, corazón y fondo
+model ProductoNota {
+  id          Int      @id @default(autoincrement())
+  productoId  Int
+  tipo        TipoNota
+  nombre      String   @db.VarChar(120) // "Acorde de Violeta"
+  descripcion String?  @db.VarChar(300)
+  orden       Int      @default(0) @db.SmallInt
+
+  producto Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+
+  @@index([productoId, tipo])
+  @@map("producto_notas")
+}
+
+model ProductoImagen {
+  id         Int     @id @default(autoincrement())
+  productoId Int
+  url        String  @db.VarChar(500) // Cloudflare R2 / CDN
+  alt        String  @db.VarChar(200)
+  orden      Int     @default(0) @db.SmallInt
+  principal  Boolean @default(false)
+
+  producto Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+
+  @@index([productoId, orden])
+  @@map("producto_imagenes")
+}
+
+// Lo que el cliente elige: 100 ML sellado, Decant 10 ML, Decant 5 ML
+model Presentacion {
+  id         Int              @id @default(autoincrement())
+  productoId Int
+  tipo       TipoPresentacion
+  ml         Int              @db.SmallInt // 5, 10, 70, 75, 100
+  nombre     String           @db.VarChar(40) // "100 ML", "Decant 10 ML"
+  sku        String           @unique @db.VarChar(40)
+  precio     Decimal          @db.Decimal(10, 2) // S/
+  activa     Boolean          @default(true)
+
+  producto Producto     @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  items    PedidoItem[]
+
+  @@unique([productoId, tipo, ml])
+  @@index([productoId, activa])
+  @@map("presentaciones")
+}
+
+// ------------------------------------------------------------
+//  INVENTARIO (por lote, controlado en unidades y ml)
+//
+//  Frasco sellado  -> descuenta de `unidadesSelladas`
+//  Decant          -> descuenta de `mlAbierto`; si no alcanza, el
+//                     sistema registra APERTURA_FRASCO y mueve
+//                     `mlPorFrasco` de selladas a abierto.
+//  Disponible = total - reservado (la reserva evita sobreventa).
+// ------------------------------------------------------------
+
+model Lote {
+  id                  Int      @id @default(autoincrement())
+  productoId          Int
+  codigo              String   @unique @db.VarChar(40) // "MFK-2604"
+  mlPorFrasco         Int      @db.SmallInt
+  unidadesSelladas    Int      @default(0)
+  unidadesReservadas  Int      @default(0)
+  mlAbierto           Int      @default(0)
+  mlReservado         Int      @default(0)
+  costoPorFrasco      Decimal? @db.Decimal(10, 2)
+  fechaIngreso        DateTime @default(now())
+  activo              Boolean  @default(true)
+  // Evita stock negativo a nivel de aplicación; además se protege con
+  // transacción + SELECT ... FOR UPDATE (y un CHECK en la migración SQL).
+
+  producto    Producto               @relation(fields: [productoId], references: [id])
+  movimientos MovimientoInventario[]
+  items       PedidoItem[]
+
+  @@index([productoId, activo])
+  @@map("lotes")
+}
+
+// Libro mayor de inventario: todo cambio de stock deja rastro
+model MovimientoInventario {
+  id        Int            @id @default(autoincrement())
+  loteId    Int
+  tipo      TipoMovimiento
+  unidades  Int            @default(0) // + entra, - sale
+  ml        Int            @default(0)
+  motivo    String?        @db.VarChar(255)
+  pedidoId  Int?
+  usuarioId Int?
+  creadoEn  DateTime       @default(now())
+
+  lote    Lote     @relation(fields: [loteId], references: [id])
+  pedido  Pedido?  @relation(fields: [pedidoId], references: [id])
+  usuario Usuario? @relation(fields: [usuarioId], references: [id])
+
+  @@index([loteId, creadoEn])
+  @@index([pedidoId])
+  @@map("movimientos_inventario")
+}
+
+// ------------------------------------------------------------
+//  CLIENTES Y PEDIDOS
+// ------------------------------------------------------------
+
+model Cliente {
+  id        Int      @id @default(autoincrement())
+  nombre    String   @db.VarChar(160)
+  telefono  String   @db.VarChar(20) // +51 9xx xxx xxx
+  email     String?  @db.VarChar(160)
+  creadoEn  DateTime @default(now())
+
+  pedidos Pedido[]
+
+  @@index([telefono])
+  @@map("clientes")
+}
+
+model Pedido {
+  id          Int          @id @default(autoincrement())
+  codigo      String       @unique @db.VarChar(24) // "MN-HGY12", también va en el QR
+  clienteId   Int
+  estado      EstadoPedido @default(PENDIENTE)
+
+  // Copia de los datos del cliente al momento de comprar
+  clienteNombre   String   @db.VarChar(160)
+  clienteTelefono String   @db.VarChar(20)
+
+  // Entrega
+  tipoEntrega  TipoEntrega
+  direccion    String?     @db.VarChar(255)
+  referencia   String?     @db.VarChar(255)
+  ciudad       String?     @db.VarChar(100)
+  departamento String?     @db.VarChar(100)
+  notaCliente  String?     @db.VarChar(500)
+
+  // Montos (siempre calculados en el servidor)
+  subtotal   Decimal @db.Decimal(10, 2)
+  costoEnvio Decimal @default(0) @db.Decimal(10, 2)
+  total      Decimal @db.Decimal(10, 2)
+
+  expiraEn        DateTime // pasado este momento sin pago -> EXPIRADO
+  confirmadoEn    DateTime?
+  confirmadoPorId Int?
+  entregadoEn     DateTime?
+  motivoCancelacion String? @db.VarChar(255)
+
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  cliente       Cliente                @relation(fields: [clienteId], references: [id])
+  confirmadoPor Usuario?               @relation(fields: [confirmadoPorId], references: [id])
+  items         PedidoItem[]
+  pagos         Pago[]
+  eventos       PedidoEvento[]
+  movimientos   MovimientoInventario[]
+
+  @@index([estado, creadoEn])
+  @@index([estado, expiraEn]) // job que expira pedidos
+  @@index([clienteId])
+  @@index([clienteTelefono])
+  @@map("pedidos")
+}
+
+model PedidoItem {
+  id             Int     @id @default(autoincrement())
+  pedidoId       Int
+  presentacionId Int
+  loteId         Int?    // lote del que se apartó/descontó
+
+  // Instantánea: si mañana cambia el precio o nombre, el pedido no cambia
+  nombreProducto     String  @db.VarChar(160)
+  nombrePresentacion String  @db.VarChar(40)
+  sku                String  @db.VarChar(40)
+  precioUnitario     Decimal @db.Decimal(10, 2)
+  cantidad           Int     @db.SmallInt
+  subtotal           Decimal @db.Decimal(10, 2)
+
+  pedido       Pedido       @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  presentacion Presentacion @relation(fields: [presentacionId], references: [id])
+  lote         Lote?        @relation(fields: [loteId], references: [id])
+
+  @@index([pedidoId])
+  @@index([presentacionId])
+  @@map("pedido_items")
+}
+
+// ------------------------------------------------------------
+//  PAGOS (verificación manual hoy, pasarela mañana)
+// ------------------------------------------------------------
+
+model Pago {
+  id               Int        @id @default(autoincrement())
+  pedidoId         Int
+  metodo           MetodoPago @default(YAPE)
+  estado           EstadoPago @default(PENDIENTE)
+  monto            Decimal    @db.Decimal(10, 2)
+  numeroOperacion  String?    @db.VarChar(40) // N.º de operación de Yape: evita reutilizar una captura
+  capturaUrl       String?    @db.VarChar(500)
+  referenciaExterna String?   @db.VarChar(120) // id de la pasarela (futuro)
+  notas            String?    @db.VarChar(255)
+  verificadoPorId  Int?
+  verificadoEn     DateTime?
+  creadoEn         DateTime   @default(now())
+
+  pedido        Pedido   @relation(fields: [pedidoId], references: [id])
+  verificadoPor Usuario? @relation(fields: [verificadoPorId], references: [id])
+
+  // Un mismo n.º de operación no puede registrarse dos veces por método
+  @@unique([metodo, numeroOperacion])
+  @@index([pedidoId])
+  @@index([estado])
+  @@map("pagos")
+}
+
+// Historial de estados de cada pedido
+model PedidoEvento {
+  id             Int           @id @default(autoincrement())
+  pedidoId       Int
+  estadoAnterior EstadoPedido?
+  estadoNuevo    EstadoPedido
+  usuarioId      Int?          // null = acción del cliente o del sistema
+  nota           String?       @db.VarChar(255)
+  creadoEn       DateTime      @default(now())
+
+  pedido  Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  usuario Usuario? @relation(fields: [usuarioId], references: [id])
+
+  @@index([pedidoId, creadoEn])
+  @@map("pedido_eventos")
+}
+
+// ------------------------------------------------------------
+//  CONFIGURACIÓN Y AUDITORÍA
+// ------------------------------------------------------------
+
+// Clave-valor: whatsapp_numero, yape_numero, yape_titular,
+// horas_expiracion_pedido, costo_envio_cajamarca, etc.
+model Configuracion {
+  clave         String   @id @db.VarChar(80)
+  valor         String   @db.VarChar(500)
+  actualizadoEn DateTime @updatedAt
+
+  @@map("configuracion")
+}
+
+model Auditoria {
+  id         Int      @id @default(autoincrement())
+  usuarioId  Int?
+  accion     String   @db.VarChar(80) // "pago.verificar", "producto.editar", "stock.ajustar"
+  entidad    String   @db.VarChar(60)
+  entidadId  String?  @db.VarChar(40)
+  detalle    Json?    // antes/después
+  ip         String?  @db.VarChar(45)
+  creadoEn   DateTime @default(now())
+
+  usuario Usuario? @relation(fields: [usuarioId], references: [id])
+
+  @@index([entidad, entidadId])
+  @@index([usuarioId, creadoEn])
+  @@map("auditoria")
+}
