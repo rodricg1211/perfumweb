@@ -1,4 +1,5 @@
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from "react";
+import Link from "next/link";
 import { cn } from "@/lib/cn";
 
 type Variant =
@@ -67,3 +68,34 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </button>
   );
 });
+
+/** Clases de un botón, por si necesitas dárselas a otro elemento. */
+export function buttonClass(variant: Variant = "primary", size: Size = "md", className?: string) {
+  return cn(base, variants[variant], variant === "icon" ? iconSizes[size] : sizes[size], className);
+}
+
+export interface ButtonLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> {
+  href: string;
+  variant?: Exclude<Variant, "icon">;
+  size?: Size;
+  leftIcon?: ReactNode;
+}
+
+/** Enlace con aspecto de botón. Ruta interna ("/catalogo") usa Next Link; externa abre en pestaña nueva. */
+export function ButtonLink({ href, variant = "primary", size = "md", leftIcon, className, children, ...props }: ButtonLinkProps) {
+  const cls = buttonClass(variant, size, className);
+  if (href.startsWith("/")) {
+    return (
+      <Link href={href} className={cls} {...props}>
+        {leftIcon}
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={cls} {...props}>
+      {leftIcon}
+      {children}
+    </a>
+  );
+}

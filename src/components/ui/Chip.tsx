@@ -1,5 +1,27 @@
-import { forwardRef, type ButtonHTMLAttributes, type HTMLAttributes } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ComponentProps, type HTMLAttributes } from "react";
+import Link from "next/link";
 import { cn } from "@/lib/cn";
+
+/** Clases base de un chip (compartidas por <Chip> y <ChipLink>). */
+export function chipClass(selected: boolean, className?: string) {
+  return cn(
+    "inline-flex h-7 items-center rounded-sm border px-3 font-sans text-label-sm uppercase",
+    "transition-colors duration-state-change ease-state-change",
+    selected
+      ? "border-negro-carbon bg-negro-carbon text-crema-calido"
+      : "border-outline-subtle bg-transparent text-on-surface hover:border-primary",
+    className,
+  );
+}
+
+/** Chip que navega (filtros en la URL): funciona sin JavaScript. */
+export function ChipLink({
+  selected = false,
+  className,
+  ...props
+}: ComponentProps<typeof Link> & { selected?: boolean }) {
+  return <Link aria-current={selected ? "true" : undefined} className={chipClass(selected, className)} {...props} />;
+}
 
 /**
  * Chip de filtro / selector de presentación (chip-action).

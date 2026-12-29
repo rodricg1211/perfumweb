@@ -315,6 +315,7 @@ model Pedido {
   // Copia de los datos del cliente al momento de comprar
   clienteNombre   String   @db.VarChar(160)
   clienteTelefono String   @db.VarChar(20)
+  clienteDni      String?  @db.VarChar(8)
 
   // Entrega
   tipoEntrega  TipoEntrega
@@ -322,6 +323,7 @@ model Pedido {
   referencia   String?     @db.VarChar(255)
   ciudad       String?     @db.VarChar(100)
   departamento String?     @db.VarChar(100)
+  agencia      String?     @db.VarChar(60)
   notaCliente  String?     @db.VarChar(500)
 
   // Montos (siempre calculados en el servidor)
@@ -449,4 +451,13 @@ model Auditoria {
   @@index([entidad, entidadId])
   @@index([usuarioId, creadoEn])
   @@map("auditoria")
+}
+/// Intentos fallidos de login (freno a la fuerza bruta).
+model IntentoLogin {
+  id       Int      @id @default(autoincrement())
+  clave    String   @db.VarChar(64)
+  creadoEn DateTime @default(now())
+
+  @@index([clave, creadoEn])
+  @@map("intentos_login")
 }

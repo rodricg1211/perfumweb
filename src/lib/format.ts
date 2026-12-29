@@ -1,5 +1,5 @@
 /**
- * Formatea montos en Soles peruanos: S/ 980.00, S/ 1,050.00
+ * Formatea montos en Soles: S/ 980.00, S/ 1,050.00
  * Acepta number o string (los Decimal de Prisma se serializan como string).
  */
 export function formatSoles(value: number | string): string {

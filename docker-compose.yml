@@ -1,0 +1,27 @@
+# MySQL 8 local para desarrollo.
+# Lee DB_ROOT_PASSWORD desde el archivo .env (mismo valor que en DATABASE_URL).
+services:
+  db:
+    image: mysql:8.4
+    container_name: maison-noir-db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: maison_noir
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Define DB_ROOT_PASSWORD en .env}
+      TZ: America/Lima
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      # Solo accesible desde tu propia máquina
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${DB_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  db_data:
